@@ -2,7 +2,7 @@
 
 To receive on a second Android phone, install [ezcall Receiver](receiver/README.md).
 
-The basic Sender runs on Android 8 or later. The phone must support advertising as a Bluetooth LE peripheral. A SIM and telephony support are needed for cellular calls and SMS. Relayed SIM call audio requires Android 13 or later and compatible hardware.
+The basic Sender runs on Android 8 or later. The phone must support advertising as a Bluetooth LE peripheral. A SIM and telephony support are needed for cellular calls and SMS. Relayed SIM call audio requires compatible hardware. Android 13+ uses the system interception API; Android 11–12L offers an experimental vendor-port route.
 
 Open **Settings → Check for app updates** in Sender or Receiver to check the public EZcall GitHub Releases. After you confirm the download, the app verifies GitHub's SHA-256 digest, the package and build version, the installed app's signing certificate, and Android/device compatibility. You confirm the update again in the Android installer. If Android asks for permission, allow installs from this app in Android settings, then return to continue the selected update.
 
@@ -111,7 +111,7 @@ On the Sender phone, enable **USB debugging** in Developer options and approve y
 
 ## Direct root
 
-On an Android 13 or later Sender with `su` available to the app, open **Settings → Call audio → Audio setup methods** and approve ezcall in the root manager. The first setup offers direct root automatically. If permission is denied or call audio cannot start, use Shizuku, Wireless debugging, or USB from the same screen.
+On an Android 11 or later Sender with `su` available to the app, open **Settings → Call audio → Audio setup methods** and approve ezcall in the root manager. The first setup offers direct root automatically. If permission is denied or call audio cannot start, use Shizuku, Wireless debugging, or USB from the same screen.
 
 ## Shizuku
 
@@ -131,7 +131,7 @@ Restart the audio helper before testing the new playback recovery. The loopback 
 
 On a dual-SIM Sender, use **Sharing → Default SIM** to select EasyCall's preferred line for outgoing calls and SMS. Leave it on **Android default** to use the system defaults. The receiver can pick a different available line for an individual call or SMS.
 
-1. Enable **Call alerts**, then **Call control** to answer and place calls from the receiving phone. Android asks for the phone and answer-calls permissions. With another **Phone** app, Android 9 and later can end an unambiguous foreground SIM call remotely when Telecom allows it. Android 9 through 11 require a single active SIM subscription for this check. Use the Sender to end emergency calls or if EZcall cannot verify the foreground call. Set ezcall as the **Phone** app to control a specific call when multiple calls are present. On Android 8 through 12L, use the sending phone for call audio. Android versions below 11 use the system-selected SIM for calls. Two-way relayed SIM audio requires Android 13 or later and support from the sending phone's audio hardware. Shizuku and the other setup methods use the same audio route.
+1. Enable **Call alerts**, then **Call control** to answer and place calls from the receiving phone. Android asks for the phone and answer-calls permissions. With another **Phone** app, Android 9 and later can end an unambiguous foreground SIM call remotely when Telecom allows it. Android 9 through 11 require a single active SIM subscription for this check. Use the Sender to end emergency calls or if EZcall cannot verify the foreground call. Set ezcall as the **Phone** app to control a specific call when multiple calls are present. On Android 8 through 10, use the sending phone for call audio. Android versions below 11 use the system-selected SIM for calls. Android 11–12L supports only the experimental vendor-port route described below; Android 13+ uses the system API and compatible hardware. Shizuku and the other setup methods use the same audio route.
 2. In **Settings → Call audio**, choose direct root, Shizuku, USB, or Wireless debugging. ezcall starts a local audio component and reports what this phone allows.
 3. **Two-way audio ready** means the receiver can take over both directions. **Audio stays on this phone** means the sender can still relay call controls while the conversation stays on the sender.
 4. Answer or place a call on the receiving phone. Calls answered on Android keep their audio on Android.
@@ -141,6 +141,17 @@ On phones that support PSTN call audio access, ezcall streams audio when the rec
 For direct call audio, connect both phones to the same Wi-Fi network or join the Sender's hotspot from the Receiver. ezcall checks the local path when call audio starts and moves the encrypted audio there once it confirms both directions. Bluetooth continues to carry call controls and takes over the audio if Wi-Fi is unavailable or drops. The call audio stays on the local network and requires no internet access. On iPhone, allow **Local Network** when prompted. The simulated audio comparisons use Bluetooth.
 
 The Sender rechecks telephony access in cellular call mode for up to 1.5 seconds. For an answered, relayed call with a missing TX port and unavailable interception, it waits one second and retries opening once within the existing call retry budget. Each direction opens at 48 kHz first. For supported format or initialization failures it also tries 16 and 8 kHz, keeping the transport at 48 kHz. A missing telephony route or denied access can still prevent relaying.
+
+### Experimental Android 11–12L audio
+
+This path is **not confirmed on any physical device yet**, including the Redmi Note 8 Pro. It does not backport Android 13 APIs. It uses `VOICE_DOWNLINK` capture and a speech track routed to unique telephony RX/TX ports, using the existing authorized Shizuku/ADB/root helper. It requires `RECORD_AUDIO`, `CAPTURE_AUDIO_OUTPUT`, and `MODIFY_AUDIO_ROUTING` from that helper. If the firmware does not expose compatible ports, the helper must reject audio rather than use a handset mic/speaker fallback.
+
+1. Pair the iPhone, enable Call alerts and Call control, and complete one of the helper setup methods.
+2. On Android, open **Audio → Start test** and run the real call test with a consenting third phone. Keep Android awake on the first test. Verify that the remote caller hears the iPhone and the iPhone hears the caller; simulated audio alone does not qualify.
+3. Ordinary legacy relay remains blocked until the existing real call calibration has succeeded for this receiver and Android build. Normal mode is the only supported mode. Full handset isolation is not supported: nearby speech can still be picked up by the Sender's microphone, so conduct tests in a private place.
+4. If denied or a port changes, use handset audio; the app checks both actual routes before forwarding audio. Test incoming and outgoing calls, screen-off, mute, DTMF, ending a call, and Bluetooth reconnect. Re-test after firmware or helper changes. Do not use experimental relay for emergency calls.
+
+If the real test fails, use **Connection → Send connection report** only if you wish to share the technical report, or collect `adb logcat -s EzcallRelay` locally with private data redacted. The existing ADB-only device profile can identify the helper permissions, build and audio routes.
 
 ### Ordinary relayed calls
 

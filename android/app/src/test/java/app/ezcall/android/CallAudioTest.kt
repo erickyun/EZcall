@@ -178,9 +178,15 @@ class CallAudioTest {
         assertFalse(clock.isStalled(720_720L))
     }
 
-    @Test fun cellularAudioRelayRequiresAtLeastAndroid13OnTheSender() {
-        assertFalse(supportsPstnCallAudio(31))
-        assertFalse(supportsPstnCallAudio(32))
+    @Test fun cellularAudioRelayUsesExperimentalPortsOnlyOnAndroid11Through12L() {
+        assertFalse(supportsPstnCallAudio(29))
+        for (sdk in 30..32) {
+            assertTrue(supportsPstnCallAudio(sdk))
+            assertTrue(supportsLegacyPstnCallAudio(sdk))
+            assertFalse(supportsHandsetAudioIsolation(sdk))
+        }
+        assertFalse(supportsLegacyPstnCallAudio(29))
+        assertFalse(supportsLegacyPstnCallAudio(33))
         assertTrue(supportsPstnCallAudio(33))
     }
 

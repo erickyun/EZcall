@@ -143,7 +143,7 @@
     <string name="s_audio_media_wifi">Wi-Fi only</string>
     <string name="s_audio_coc_unavailable">L2CAP audio is unavailable. Choose a different call audio connection or move the call audio to the Sender.</string>
     <string name="s_audio_wifi_unavailable">Wi-Fi call audio is unavailable. Check that both phones are on the same network or choose a different call audio connection.</string>
-    <string name="s_audio_requires_android_13">On this Android version, call audio stays on the Sender. You can continue setup and use call controls, texts and contacts. Relayed call audio requires Android 13 or later and a compatible Sender.</string>
+    <string name="s_audio_requires_android_13">On this Android version, call audio stays on the Sender. You can continue setup and use call controls, texts and contacts. Experimental relayed call audio requires Android 11 or later and compatible hardware.</string>
     <string name="s_call_history">Call history</string>
     <string name="s_relay_open_call_audio">Call audio controls</string>
     <string name="s_android_setting_unchanged">The Android setting is unchanged.</string>
@@ -169,4 +169,5 @@
     <string name="s_report_saved">Report saved</string>
     <string name="s_report_save_failed">Could not save report</string>
     <string name="s_mic_trial_passed">Two-way audio verified in the microphone test only. No setting was saved.</string>
+    <string name="s_audio_legacy_experimental">Experimental call audio on Android 11–12L. Firmware must expose both modem audio ports and the authorized helper must have audio permissions. Run the real call audio test before using it. The phone microphone may remain active. If the test fails, use the Sender for calls.</string>
 </resources>
