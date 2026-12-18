@@ -110,6 +110,79 @@ jobs:
           path: android/*/build/reports/androidTests/connected/debug/
           if-no-files-found: ignore
 
+  experimental-sender-apk:
+    name: Android 11 Sender test APKs (test signed)
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.ref == 'android11-experimental-audio' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Select JDK 21
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Build and test-sign optimized Sender APKs
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ezcall-android11"
+          work="$RUNNER_TEMP/ezcall-signing"
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p "$out" "$work"
+          # Ephemeral test-only key; no repository signing secrets, no published private key.
+          export TEST_KEY_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$TEST_KEY_PASSWORD"
+          keytool -genkeypair -keystore "$work/test.jks" -storepass:env TEST_KEY_PASSWORD \
+            -keypass:env TEST_KEY_PASSWORD -alias ezcall-test -keyalg RSA -keysize 2048 \
+            -validity 365 -dname 'CN=EZcall Android 11 Experimental Test' -noprompt
+          sign_and_check() {
+            local name="$1"
+            "$build_tools/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
+            "$build_tools/apksigner" sign --ks "$work/test.jks" --ks-key-alias ezcall-test \
+              --ks-pass env:TEST_KEY_PASSWORD --key-pass env:TEST_KEY_PASSWORD \
+              --out "$out/$name" "$work/aligned.apk"
+            "$build_tools/apksigner" verify --verbose --print-certs "$out/$name" | tee "$out/$name-signing.txt"
+            "$build_tools/zipalign" -c -P 16 4 "$out/$name"
+            ls -lh "$out/$name"
+          }
+          bash ./gradlew --no-daemon :app:assembleRelease
+          sign_and_check ezcall-sender-android11-test.apk
+          bash ./gradlew --no-daemon :app:assembleRelease -PsenderAbi=arm64
+          sign_and_check ezcall-sender-android11-test-arm64.apk
+          python3 - "$out" <<'PYTHON'
+          import pathlib, sys, zipfile
+          directory = pathlib.Path(sys.argv[1])
+          for path in directory.glob("*.apk"):
+              with zipfile.ZipFile(path) as apk:
+                  abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
+              expected = {"arm64-v8a"} if path.name.endswith("-arm64.apk") else {"armeabi-v7a", "arm64-v8a"}
+              assert abis == expected, (path.name, abis, expected)
+              print(path.name, sorted(abis), path.stat().st_size)
+          PYTHON
+          (cd "$out" && sha256sum *.apk > SHA256SUMS.txt)
+          rm -rf "$work"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ezcall-android11-experimental-sender
+          path: ${{ runner.temp }}/ezcall-android11/
+          if-no-files-found: error
+          retention-days: 7
+
   unsigned-release:
     name: Build unsigned Android releases
     if: github.event_name == 'workflow_dispatch'
