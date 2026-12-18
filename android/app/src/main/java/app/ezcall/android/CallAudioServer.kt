@@ -199,18 +199,28 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
     }
 
-    @SuppressLint("InlinedApi") // Redirection uses telephony devices opened only on Android 13 and later.
+    @SuppressLint("InlinedApi") // Redirection is guarded; older Android uses Normal mode only.
     private inner class Media(private val output: DataOutputStream, private val attempt: Int,
                               val allowRedirect: Boolean, private val fastCapture: Boolean,
                               private val calibration: Boolean, private val requireIsolation: Boolean,
                               private val micTrial: Boolean, private val method: HandsetMethod,
-                              private val sim: SimPath, private val acoustic: Boolean, private val digital: Boolean) {
+                              requestedSim: SimPath, private val acoustic: Boolean, private val digital: Boolean) {
+        // Legacy Android has no system interception API. Reuse the existing strictly pinned RX/TX path.
+        // The wire protocol remains unchanged; legacy requests must still be Normal/Default.
+        private val legacy = supportsLegacyPstnCallAudio()
+        private val sim = if (legacy) SimPath.BOTH else requestedSim
+        private val legacyRequestAllowed = !legacy || LegacyPstnAudio.allowsRequest(
+            normal = !allowRedirect, defaultMethod = method == HandsetMethod.DEFAULT,
+            systemPath = requestedSim == SimPath.SYSTEM, isolation = requireIsolation,
+            micTrial = micTrial, acoustic = acoustic, digital = digital)
         @Volatile private var digitalSession: DigitalCalibration? = null
         @Volatile private var probeSession: AcousticCalibration? = null
         private var rxPort: AudioDeviceInfo? = null
         private var txPort: AudioDeviceInfo? = null
         private val portAuthorization by lazy {
-            listOf("CALL_AUDIO_INTERCEPTION", "CAPTURE_AUDIO_OUTPUT", "MODIFY_AUDIO_ROUTING").all { name ->
+            val permissions = if (legacy) LegacyPstnAudio.permissions else
+                listOf("CALL_AUDIO_INTERCEPTION", "CAPTURE_AUDIO_OUTPUT", "MODIFY_AUDIO_ROUTING")
+            permissions.all { name ->
                 AudioProcessContext.context.checkPermission("android.permission.$name", Process.myPid(), Process.myUid()) ==
                     PackageManager.PERMISSION_GRANTED
             }
@@ -272,8 +282,9 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
         fun open() {
             var interceptionChecked = false
-            if (sim != SimPath.SYSTEM && (!requireIsolation || !isolateHandset || !portAuthorization ||
-                    micTrial || !sim.allowed(!allowRedirect, method))) {
+            if (!legacyRequestAllowed || (legacy && !portAuthorization) ||
+                (!legacy && sim != SimPath.SYSTEM && (!requireIsolation || !isolateHandset || !portAuthorization ||
+                    micTrial || !sim.allowed(!allowRedirect, method)))) {
                 openError = "permission_denied"
                 return
             }
@@ -286,7 +297,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             val deadline = SystemClock.elapsedRealtime() + CALL_AUDIO_OPEN_TIMEOUT_MS
             while (true) {
                 val mode = audio?.mode
-                val inCall = mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_CALL_REDIRECT
+                val inCall = mode == AudioManager.MODE_IN_CALL || (!legacy && mode == AudioManager.MODE_CALL_REDIRECT)
                 if (inCall) {
                     // TX can appear later than MODE_IN_CALL. Don't mute a handset with no available route.
                     if (!interceptionChecked) interceptionChecked = checkInterception()
@@ -325,6 +336,14 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             atOpenRx = hasTelephonyDevice(AudioManager.GET_DEVICES_INPUTS)
             atOpenTx = hasTelephonyDevice(AudioManager.GET_DEVICES_OUTPUTS)
             telephonyAudioUnavailable = false
+            if (legacy) {
+                rxPort = uniqueTelephonyPort(AudioManager.GET_DEVICES_INPUTS)
+                txPort = uniqueTelephonyPort(AudioManager.GET_DEVICES_OUTPUTS)
+                if (LegacyPstnAudio.canOpen(portAuthorization, rxPort?.id, txPort?.id)) return true
+                stage = Stage.INTERCEPT_UNAVAILABLE
+                telephonyAudioUnavailable = true
+                return false
+            }
             if (sim == SimPath.SYSTEM && interceptable == true) return true
             if (sim != SimPath.SYSTEM && sim.canOpen(interceptable, atOpenRx, atOpenTx,
                     requireIsolation && isolateHandset, portAuthorization)) {
@@ -1114,7 +1133,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
 
         private fun openUplinkMonitor(rates: List<Int> = TelephonyPcm.rates): AudioRecord? {
-            if (Build.VERSION.SDK_INT < 33) return null
+            if (Build.VERSION.SDK_INT < 33 && !(legacy && portAuthorization)) return null
             for (rate in rates) {
                 val minimum = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 if (minimum <= 0) {
@@ -1124,8 +1143,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 val format = AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
                 val probe = runCatching {
-                    AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_UPLINK).setAudioFormat(format)
-                        .setBufferSizeInBytes(maxOf(minimum, rate / 50 * 2 * 4)).setContext(AudioProcessContext.context)
+                    recordBuilder().setAudioSource(MediaRecorder.AudioSource.VOICE_UPLINK).setAudioFormat(format)
+                        .setBufferSizeInBytes(maxOf(minimum, rate / 50 * 2 * 4))
                         .build()
                 }.onFailure {
                     log("Uplink capture $rate Hz refused: ${it.javaClass.simpleName}")
@@ -1210,14 +1229,19 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
         private fun portRecord(rate: Int, mask: Int): AudioRecord? {
             val port = rxPort ?: return null
-            if (Build.VERSION.SDK_INT < 34) return null
+            if (Build.VERSION.SDK_INT < 34 && !legacy) return null
             val minimum = AudioRecord.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT)
             if (minimum <= 0) return null
             val channels = if (mask == AudioFormat.CHANNEL_IN_STEREO) 2 else 1
-            val input = AudioRecord.Builder().setContext(AudioProcessContext.context)
+            val input = recordBuilder()
                 .setAudioSource(MediaRecorder.AudioSource.VOICE_DOWNLINK)
                 .setAudioFormat(downlinkFormat(rate, mask)).setBufferSizeInBytes(maxOf(minimum, rate / 50 * 2 * 4 * channels)).build()
             return prefer(input, { input.setPreferredDevice(port) }, input::release)
+        }
+
+        // setContext was introduced at API 31; the older builder uses the process identity.
+        private fun recordBuilder() = AudioRecord.Builder().apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setContext(AudioProcessContext.context)
         }
 
         private fun portTrack(format: AudioFormat): AudioTrack? {
@@ -1271,7 +1295,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 runCatching {
                     val samples = AudioBridge.FRAME_SAMPLES * rate / AudioBridge.SAMPLE_RATE
                     candidate.setBufferSizeInFrames(samples * 3)
-                    candidate.setStartThresholdInFrames(samples * 2)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) candidate.setStartThresholdInFrames(samples * 2)
                 }
                 track = candidate
                 openError = null
@@ -1588,7 +1612,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
     // Android 13 system APIs route call audio through the HAL's telephony RX and TX devices when the phone has them.
     private fun canIntercept(): Boolean? {
-        if (!supportsPstnCallAudio()) return false
+        // A legacy port candidate must never advertise CAN_INJECT before a real call test.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         return runCatching {
             AudioManager::class.java.getMethod("isPstnCallAudioInterceptable").invoke(audio) as? Boolean
         }.getOrNull()

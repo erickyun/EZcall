@@ -84,7 +84,10 @@ class DeviceProfileTest {
 
     @Test fun callAudioSupportSeparatesFirmwareLimitsFromSetup() {
         assertEquals(Support.UNSUPPORTED, DeviceProfile.callAudioSupport(36, false, "ROOT", true).support)
-        assertEquals(Support.UNSUPPORTED, DeviceProfile.callAudioSupport(32, true, "ROOT", null).support)
+        assertEquals(Support.UNSUPPORTED, DeviceProfile.callAudioSupport(29, true, "ROOT", null).support)
+        assertEquals(Support.NEEDS_SETUP, DeviceProfile.callAudioSupport(30, true, null, null).support)
+        assertEquals(Support.UNKNOWN, DeviceProfile.callAudioSupport(30, true, "SHIZUKU", true).support)
+        assertEquals(Support.UNKNOWN, DeviceProfile.callAudioSupport(32, true, "ROOT", null).support)
         assertEquals(Support.UNKNOWN, DeviceProfile.callAudioSupport(34, true, "SHIZUKU", false).support)
         assertEquals(Support.NEEDS_SETUP, DeviceProfile.callAudioSupport(34, true, null, null).support)
         assertEquals(Support.NEEDS_SETUP, DeviceProfile.callAudioSupport(34, true, "SHIZUKU", null).support)

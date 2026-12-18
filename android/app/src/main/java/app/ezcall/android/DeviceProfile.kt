@@ -43,8 +43,9 @@ internal object DeviceProfile {
 
     fun callAudioSupport(sdk: Int, telephony: Boolean, method: String?, interceptable: Boolean?) = when {
         !telephony -> Verdict(Support.UNSUPPORTED, "no telephony")
-        sdk < Build.VERSION_CODES.TIRAMISU -> Verdict(Support.UNSUPPORTED, "SIM call audio needs Android 13 or later")
+        sdk < Build.VERSION_CODES.R -> Verdict(Support.UNSUPPORTED, "SIM call audio needs Android 11 or later")
         method == null -> Verdict(Support.NEEDS_SETUP, "no call audio setup method")
+        supportsLegacyPstnCallAudio(sdk) -> Verdict(Support.UNKNOWN, "experimental vendor ports; real two-way call test required")
         interceptable == null -> Verdict(Support.NEEDS_SETUP, "start call audio to check the firmware")
         interceptable == false -> Verdict(Support.UNKNOWN, "telephony audio unavailable at sample time, check during a SIM call")
         else -> Verdict(Support.READY, "telephony audio interceptable through $method")
@@ -290,7 +291,7 @@ internal object DeviceProfile {
                 }.getOrNull()
             ),
             "call_audio" to linkedMapOf(
-                "pstn_audio_api" to supportsPstnCallAudio(), "handset_isolation_api" to supportsHandsetAudioIsolation(),
+                "pstn_audio_api" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU), "handset_isolation_api" to supportsHandsetAudioIsolation(),
                 "method" to method, "enabled" to runCatching { CallAudio.Setup.enabled(context) }.getOrNull(),
                 "normal_mode_only" to normalModeOnly,
                 "root_available" to runCatching { CallAudio.Setup.offersRoot() }.getOrNull(),

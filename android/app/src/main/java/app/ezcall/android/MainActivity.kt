@@ -410,15 +410,15 @@ class MainActivity : AppCompatActivity() {
             .apply { setTextColor(Color.WHITE) }, space(top = 24))
         content.addView(text(getString(R.string.s_ui_welcome_detail), R.style.TextAppearance_ezcall_BodyLarge,
             getColor(R.color.sender_welcome_description)).apply { translationZ = 1f }, space(top = 12))
-        if (!audioSupported) {
+        if (!audioSupported || supportsLegacyPstnCallAudio()) {
             content.addView(relayStatusCard(R.drawable.ic_headset, getString(R.string.s_call_audio),
-                getString(R.string.s_audio_requires_android_13)), space(top = 16))
+                getString(if (audioSupported) R.string.s_audio_legacy_experimental else R.string.s_audio_requires_android_13)), space(top = 16))
         }
         content.addView(artwork(R.drawable.sender_welcome_art).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }, space().apply {
             height = dp(420)
-            if (audioSupported) topMargin = -dp(50)
+            if (audioSupported && !supportsLegacyPstnCallAudio()) topMargin = -dp(50)
             marginStart = -dp(24)
             marginEnd = -dp(24)
         })
@@ -1644,6 +1644,9 @@ class MainActivity : AppCompatActivity() {
         guideHelp.contentDescription = getString(R.string.s_ui_guide_help_for, title)
         guideHelp.tooltipText = guideHelp.contentDescription
         if (current == Step.CALL_TEST && supportsPstnCallAudio()) {
+            if (supportsLegacyPstnCallAudio()) {
+                content.addView(body(getString(R.string.s_audio_legacy_experimental)), space(top = 12))
+            }
             guideTestPanel = stack().also { content.addView(it, space(top = 12)) }
             return
         }
@@ -1668,6 +1671,7 @@ class MainActivity : AppCompatActivity() {
         if (current.needsPstnAudio && supportsPstnCallAudio()) {
             val firmware = SenderFirmware.profile(Build.MODEL, Build.VERSION.INCREMENTAL)
             val hint = when {
+                supportsLegacyPstnCallAudio() -> R.string.s_audio_legacy_experimental
                 firmware.automaticNormalOnly -> R.string.guide_normal
                 firmware.checkPstnInterceptionInCall -> R.string.guide_live_check
                 firmware.compareCalibrationModesPerTransport || firmware.tryOtherCalibrationModeOnMissingUplink ->
@@ -1730,7 +1734,9 @@ class MainActivity : AppCompatActivity() {
         }
         val help = when {
             step.needsPstnAudio && !supportsPstnCallAudio() -> getString(R.string.s_audio_requires_android_13)
-            step == Step.CALL_TEST -> realAudioTestInstructions() + "\n\n" + getString(R.string.s_test_privacy)
+            step == Step.CALL_TEST -> realAudioTestInstructions() + "\n\n" + getString(R.string.s_test_privacy) +
+                (if (supportsLegacyPstnCallAudio()) "\n\n" + getString(R.string.s_audio_legacy_experimental) else "")
+            step.needsPstnAudio && supportsLegacyPstnCallAudio() -> getString(R.string.s_audio_legacy_experimental)
             else -> getString(step.help)
         }
         ModalSheetBuilder(this).setTitle(title).setMessage(help)
@@ -2133,6 +2139,9 @@ class MainActivity : AppCompatActivity() {
         val canTest = supportsPstn && display.active.canTestAudio() && !display.busy && display.error == null &&
             display.connected && display.callSharing
         panel.removeAllViews()
+        if (!networkSetup && supportsLegacyPstnCallAudio()) {
+            panel.addView(body(getString(R.string.s_audio_legacy_experimental)), space(top = 12))
+        }
         if (!methods && display.calibrationPanel) {
             addCalibrationPanel(panel, canTest)
             return

@@ -2499,6 +2499,13 @@ internal class RelayService : Service() {
         if (!audioRetryBudget.start(id)) return
         val firmware = SenderFirmware.profile(Build.MODEL, Build.VERSION.INCREMENTAL)
         val peer = channel.audioLink()?.takeIf { owner.owns(id, it.id) }
+        // No ordinary legacy call may attempt audio until this receiver and firmware passed a real test.
+        if (supportsLegacyPstnCallAudio() && (peer == null || !LegacyPstnAudio.mayRelay(
+                calibration.offersTestTo(peer.id), UplinkHealth.calibration(this, peer.id) != null))) {
+            audioRetryBudget.stop(id)
+            transport?.sendToAudio(PhoneData.packet("audio_stop", id).put("message", HANDSET_AUDIO_MESSAGE))
+            return
+        }
         val preference = peer?.let { UplinkHealth.mediaPreference(this, it.id) } ?: CallAudio.Setup.mediaPreference(this)
         // A live probe takes precedence over a previous call on a possibly different network.
         val probing = wifiPreparations[peer]?.call == id
@@ -4175,6 +4182,7 @@ internal class RelayService : Service() {
                 return
             }
             if ((digital || acoustic) && (!supportsHandsetAudioIsolation() || micTrial)) return
+            if (supportsLegacyPstnCallAudio() && (micTrial || compare || acoustic || digital)) return
             RelayState.calibration.arm(receiver, micTrial, compare, acoustic, digital, endAfterTest,
                 guidedNumber = !micTrial && !compare && !acoustic && !digital)
             service.refreshTestOffer()

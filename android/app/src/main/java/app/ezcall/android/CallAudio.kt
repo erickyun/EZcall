@@ -21,7 +21,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Build.VERSION_CODES.TIRAMISU
+// API 30–32 can only attempt the separately verified vendor telephony ports, not the Android 13 system API.
+internal fun supportsLegacyPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) =
+    sdk in Build.VERSION_CODES.R until Build.VERSION_CODES.TIRAMISU
+internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Build.VERSION_CODES.R
 internal fun supportsHandsetAudioIsolation(sdk: Int = Build.VERSION.SDK_INT) = sdk > Build.VERSION_CODES.TIRAMISU
 
 /**

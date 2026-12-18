@@ -36,7 +36,7 @@ On the Sender, enable **Call control** to dial, answer or decline from the recei
 
 | Feature | How it works |
 | --- | --- |
-| **Calls** | Dial and answer using the Sender’s SIM. iPhone shows incoming calls through CallKit. For audio on the receiving phone, complete the optional setup on a compatible Android 13+ Sender. [Set up call audio][audio] |
+| **Calls** | Dial and answer using the Sender’s SIM. iPhone shows incoming calls through CallKit. For audio on the receiving phone, complete the optional setup on a compatible Android 13+ Sender (Android 11–12L has an experimental vendor-port path requiring a successful real call test). [Set up call audio][audio] |
 | **Messages and contacts** | Use EZcall to view synced texts and contacts. Turn on **Send SMS** if you want to reply or start a conversation through the Sender’s carrier. [SMS guide][sms] |
 | **Bluetooth and internet** | Pair nearby over Bluetooth. Local use works without an account or internet access. Compatible app versions can relay calls and texts when both devices are online and the Sender has cellular service. [Internet setup][internet] |
 
